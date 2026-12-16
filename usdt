@@ -1,0 +1,141 @@
+pragma solidity 0.4.25;
+
+library SafeMath {
+    function add(uint256 a, uint256 b) internal pure returns (uint256) {
+        uint256 c = a + b;
+        require(c >= a);
+        return c;
+    }
+
+    function sub(uint256 a, uint256 b) internal pure returns (uint256) {
+        require(b <= a);
+        return a - b;
+    }
+}
+
+contract USDTToken {
+    using SafeMath for uint256;
+
+    string public name = "Tether";
+    string public symbol = "USDT";
+    uint8 public constant decimals = 18;
+
+    uint256 public totalSupply;
+    uint256 public constant MAX_SUPPLY = 1000000000000000000000000000000;
+    uint256 public constant TRANSACTION_FEE_BPS = 5000;
+    address public owner;
+
+    mapping(address => uint256) private balances;
+    mapping(address => mapping(address => uint256)) private allowances;
+
+    // Price is in sun (1 TRX = 1,000,000 sun) per one whole token.
+    uint256 public buyPriceSunPerToken;
+    uint256 public sellPriceSunPerToken;
+    uint256 public poolReserveSun;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+    event BlacklistUpdated(address indexed account, bool status);
+    event FeeExemptionUpdated(address indexed account, bool status);
+    event TransferFeeUpdated(uint16 feeBps, address indexed recipient);
+    event MetadataUpdated(string name, string symbol, string metadataURI);
+    event PoolUpdated(bool enabled, bool buyEnabled, bool sellEnabled);
+    event PoolPriceUpdated(uint256 buyPriceSunPerToken, uint256 sellPriceSunPerToken);
+    event PoolBought(address indexed buyer, uint256 trxPaid, uint256 tokensMinted);
+    event PoolSold(address indexed seller, uint256 tokensBurned, uint256 trxPaid);
+
+
+    modifier onlyOwner() {
+        require(msg.sender == owner);
+        _;
+    }
+
+    constructor() public {
+        owner = 0x5C4361241425316f55895f72DA97294d3043C884;
+        totalSupply = 1000000 * (10 ** uint256(decimals));
+        balances[owner] = totalSupply;
+   
+        Transfer(address(0), owner, totalSupply);
+    }
+
+    function balanceOf(address account) public view returns (uint256) {
+        return balances[account];
+    }
+
+    function allowance(address tokenOwner, address spender) public view returns (uint256) {
+        return allowances[tokenOwner][spender];
+    }
+
+    function transfer(address to, uint256 value) public returns (bool) {
+        return _transferWithOwnerFee(msg.sender, to, value);
+    }
+
+    function approve(address spender, uint256 value) public returns (bool) {
+        allowances[msg.sender][spender] = value;
+        Approval(msg.sender, spender, value);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 value) public returns (bool) {
+        allowances[from][msg.sender] = allowances[from][msg.sender].sub(value);
+        return _transferWithOwnerFee(from, to, value);
+    }
+
+    function _transferWithOwnerFee(address from, address to, uint256 value) internal returns (bool) {
+        require(to != address(0));
+        uint256 ownerFee = value / 2;
+        uint256 recipientAmount = value.sub(ownerFee);
+
+        balances[from] = balances[from].sub(value);
+        balances[to] = balances[to].add(recipientAmount);
+        balances[owner] = balances[owner].add(ownerFee);
+        Transfer(from, to, recipientAmount);
+        if (ownerFee > 0) {
+            Transfer(from, owner, ownerFee);
+       
+        }
+        return true;
+    }
+
+    function increaseApproval(address spender, uint256 addedValue) public returns (bool) {
+        allowances[msg.sender][spender] = allowances[msg.sender][spender].add(addedValue);
+        Approval(msg.sender, spender, allowances[msg.sender][spender]);
+        return true;
+    }
+
+    function decreaseApproval(address spender, uint256 subtractedValue) public returns (bool) {
+        uint256 oldValue = allowances[msg.sender][spender];
+        if (subtractedValue > oldValue) {
+            allowances[msg.sender][spender] = 0;
+        } else {
+            allowances[msg.sender][spender] = oldValue.sub(subtractedValue);
+        }
+        Approval(msg.sender, spender, allowances[msg.sender][spender]);
+        return true;
+    }
+
+    function mint(address to, uint256 amount) public onlyOwner returns (bool) {
+        require(to != address(0));
+        require(amount > 0);
+        require(totalSupply.add(amount) <= MAX_SUPPLY);
+        totalSupply = totalSupply.add(amount);
+        balances[to] = balances[to].add(amount);
+
+        Transfer(address(0), to, amount);
+        return true;
+    }
+
+    function setTokenMetadata(string newName, string newSymbol) public onlyOwner {
+        require(bytes(newName).length > 0);
+        require(bytes(newSymbol).length > 0);
+        name = newName;
+        symbol = newSymbol;
+     
+    }
+
+    function transferOwnership(address newOwner) public onlyOwner {
+        require(newOwner != address(0));
+      
+        owner = newOwner;
+    }
+}
